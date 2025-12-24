@@ -1,0 +1,27 @@
+{
+  "name": "erc20-indexer-backend",
+  "version": "1.0.0",
+  "description": "ERC20 Transfer Indexer Backend with Viem",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "keywords": [
+    "erc20",
+    "indexer",
+    "viem",
+    "ethereum"
+  ],
+  "author": "ETH ChiangMai Bootcamp",
+  "license": "MIT",
+  "dependencies": {
+    "better-sqlite3": "^9.6.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.6.1",
+    "ethers": "^6.16.0",
+    "express": "^4.22.1",
+    "router": "^2.2.0",
+    "viem": "^2.7.0"
+  }
+}

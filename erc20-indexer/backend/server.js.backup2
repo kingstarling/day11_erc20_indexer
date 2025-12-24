@@ -1,0 +1,93 @@
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const { initDatabase, getTransfersByAddress, getTotalTransfers, db } = require('./database');
+const { startIndexer } = require('./indexer');
+
+const app = express();
+const PORT = process.env.PORT || 3001;
+
+app.use(cors());
+app.use(express.json());
+
+initDatabase();
+startIndexer();
+
+app.get('/health', (req, res) => {
+  res.json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    totalTransfers: getTotalTransfers(),
+    tokenAddress: process.env.TOKEN_ADDRESS
+  });
+});
+
+// Get all transfers (without address filter)
+app.get('/api/transfers', (req, res) => {
+  try {
+    const transfers = db.prepare(`
+      SELECT
+        transaction_hash as transactionHash,
+        block_number as blockNumber,
+        block_timestamp as timestamp,
+        from_address as "from",
+        to_address as "to",
+        value,
+        token_address as tokenAddress
+      FROM transfers
+      ORDER BY block_timestamp DESC
+      LIMIT 100
+    `).all();
+
+    console.log(`${new Date().toISOString()} - GET /api/transfers - 返回 ${transfers.length} 条记录`);
+
+    res.json(transfers);
+  } catch (error) {
+    console.error('❌ Database error:', error);
+    res.status(500).json({
+      error: 'Database error',
+      message: error.message
+    });
+  }
+});
+
+app.get('/api/transfers/:address', (req, res) => {
+  try {
+    const { address } = req.params;
+    
+    if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
+      return res.status(400).json({ error: 'Invalid Ethereum address' });
+    }
+
+    const transfers = getTransfersByAddress(address);
+    const normalizedAddress = address.toLowerCase();
+    const sent = transfers.filter(t => t.from.toLowerCase() === normalizedAddress);
+    const received = transfers.filter(t => t.to.toLowerCase() === normalizedAddress);
+
+    console.log(`${new Date().toISOString()} - GET /api/transfers/${address}`);
+
+    res.json({
+      address,
+      transfers,
+      stats: {
+        total: transfers.length,
+        sent: sent.length,
+        received: received.length
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching transfers:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log('=================================');
+  console.log('🚀 ERC20 Indexer Backend Started');
+  console.log('=================================');
+  console.log(`📡 Server: http://localhost:${PORT}`);
+  console.log(`🏥 Health: http://localhost:${PORT}/health`);
+  console.log(`📊 API: http://localhost:${PORT}/api/transfers/:address`);
+  console.log(`🪙 Token: ${process.env.TOKEN_ADDRESS}`);
+  console.log('=================================');
+});

@@ -1,0 +1,92 @@
+const { ethers } = require('ethers');
+const { insertTransfer, getLatestBlock } = require('./database');
+
+const provider = new ethers.JsonRpcProvider(process.env.RPC_URL);
+const TOKEN_ADDRESS = process.env.TOKEN_ADDRESS;
+
+// ERC20 Transfer 事件签名
+const TRANSFER_EVENT = 'Transfer(address,address,uint256)';
+const TRANSFER_TOPIC = ethers.id(TRANSFER_EVENT);
+
+async function indexTransfers() {
+  try {
+    console.log('🔍 Starting indexer...');
+    console.log('📍 Token Address:', TOKEN_ADDRESS.toLowerCase());
+
+    const currentBlock = await provider.getBlockNumber();
+    const latestIndexedBlock = getLatestBlock();
+    
+    const startBlock = latestIndexedBlock > 0 
+      ? latestIndexedBlock + 1 
+      : currentBlock - 10000;
+    
+    const endBlock = currentBlock;
+
+    if (startBlock > endBlock) {
+      console.log('✅ No new blocks to index');
+      return;
+    }
+
+    console.log(`📊 Indexing from block ${startBlock} to ${endBlock}`);
+
+    let totalTransfers = 0;
+    const batchSize = 10;
+
+    for (let i = startBlock; i <= endBlock; i += batchSize) {
+      const fromBlock = i;
+      const toBlock = Math.min(i + batchSize - 1, endBlock);
+
+      console.log(`📥 Fetching logs from ${fromBlock} to ${toBlock}...`);
+
+      const logs = await provider.getLogs({
+        address: TOKEN_ADDRESS,
+        topics: [TRANSFER_TOPIC],
+        fromBlock,
+        toBlock
+      });
+
+      if (logs.length > 0) {
+        console.log(`📝 Found ${logs.length} transfers in this batch`);
+
+        for (const log of logs) {
+          const block = await provider.getBlock(log.blockNumber);
+          
+          const transfer = {
+            transactionHash: log.transactionHash,
+            blockNumber: log.blockNumber,
+            timestamp: block.timestamp,
+            from: '0x' + log.topics[1].slice(26),
+            to: '0x' + log.topics[2].slice(26),
+            value: ethers.toBigInt(log.data).toString(),
+            tokenAddress: log.address
+          };
+
+          if (insertTransfer(transfer)) {
+            totalTransfers++;
+          }
+        }
+      }
+    }
+
+    if (totalTransfers > 0) {
+      console.log(`✅ Indexed ${totalTransfers} transfers`);
+    } else {
+      console.log('✅ No new transfers found');
+    }
+
+    console.log(`🎉 Indexing complete! Total: ${totalTransfers} transfers`);
+
+  } catch (error) {
+    console.error('❌ Indexing error:', error.message);
+  }
+}
+
+function startIndexer() {
+  console.log('🚀 Indexer service started');
+  
+  indexTransfers();
+  
+  setInterval(indexTransfers, 60000);
+}
+
+module.exports = { startIndexer };
